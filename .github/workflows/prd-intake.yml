@@ -1,0 +1,27 @@
+name: prd-intake
+# A new file under prds/ opens a PRD issue labeled factory:prd (the factory runner picks it up).
+on:
+  push:
+    branches: [main]
+    paths: ["prds/*.md"]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  open-prd-issue:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - name: Open an issue per newly added PRD
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          git diff --name-only --diff-filter=A HEAD~1 HEAD -- 'prds/*.md' | grep -v '^prds/TEMPLATE.md$' | while read -r f; do
+            title="PRD: $(grep -m1 '^# ' "$f" | sed 's/^# //')"
+            { echo "_Source: \`$f\`. PRD author: @${ACTOR}_"; echo; cat "$f"; } > /tmp/body.md
+            gh issue create --title "$title" --body-file /tmp/body.md --label factory:prd
+          done

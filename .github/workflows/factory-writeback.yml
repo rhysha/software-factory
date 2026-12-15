@@ -1,0 +1,35 @@
+name: factory-writeback
+# Merged PR -> decisions -> Graphiti. Needs a self-hosted runner ON the factory VM,
+# because GitHub-hosted runners cannot reach the private Graphiti. See README.
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: factory-writeback            # serialize writes so superseding facts stay ordered
+  cancel-in-progress: false
+
+jobs:
+  writeback:
+    if: github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main'
+    runs-on: [self-hosted, factory]
+    timeout-minutes: 20
+    steps:
+      # No checkout of PR code: this job only runs trusted factory code from FACTORY_HOME on the VM.
+      - name: Distill, secret-scan and write to Graphiti
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GRAPHITI_URL: http://127.0.0.1:8000/mcp/
+        run: |
+          # ASSUMPTION: the factory repo is checked out on the VM at $FACTORY_HOME (default /opt/agent-factory)
+          # with a venv at .venv-writeback (see README).
+          home="${FACTORY_HOME:-/opt/agent-factory}"
+          "$home/.venv-writeback/bin/python" "$home/writeback/writeback.py"

@@ -1,0 +1,94 @@
+name: factory
+
+# Networks:
+#   backend - FalkorDB + Graphiti (+ brain-reader). Agents are NOT on it.
+#   agents  - brain-reader + the per-issue worker containers. Agents can only reach the proxy here.
+networks:
+  backend: {}
+  agents:
+    name: factory_agents   # runner passes this to `docker run --network`
+
+volumes:
+  falkordb_data: {}
+
+services:
+  falkordb:
+    image: falkordb/falkordb:v4.24.0
+    restart: unless-stopped
+    environment:
+      # The image ignores FALKORDB_PASSWORD; the password is applied through REDIS_ARGS.
+      REDIS_ARGS: "--requirepass ${FALKORDB_PASSWORD:?set FALKORDB_PASSWORD in .env}"
+      FALKORDB_PASSWORD: ${FALKORDB_PASSWORD}   # read by the healthcheck below
+      BROWSER: "1"   # web UI on :3000
+    volumes:
+      - falkordb_data:/var/lib/falkordb/data
+    ports:
+      - "127.0.0.1:3000:3000"   # web UI, localhost only (use an SSH tunnel)
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli $${FALKORDB_PASSWORD:+-a \"$$FALKORDB_PASSWORD\"} ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks: [backend]
+
+  graphiti-mcp:
+    # ASSUMPTION: env vars (FALKORDB_URI etc.) override the image's bundled config.yaml; verified at runtime below.
+    image: zepai/knowledge-graph-mcp:1.1.5-standalone
+    restart: unless-stopped
+    depends_on:
+      falkordb:
+        condition: service_healthy
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?set OPENAI_API_KEY in .env}
+      FALKORDB_URI: redis://falkordb:6379
+      FALKORDB_PASSWORD: ${FALKORDB_PASSWORD}
+      FALKORDB_DATABASE: default_db
+      SEMAPHORE_LIMIT: ${SEMAPHORE_LIMIT:-5}
+    ports:
+      # Host-local only: the self-hosted write-back runner on this VM writes here.
+      # Graphiti has no auth, so never bind this to 0.0.0.0.
+      - "127.0.0.1:8000:8000"
+    networks: [backend]
+
+  brain-reader:
+    build:
+      context: .
+      dockerfile: brain-reader/Dockerfile
+    image: factory-brain-reader:local
+    restart: unless-stopped
+    depends_on: [graphiti-mcp]
+    environment:
+      GRAPHITI_URL: http://graphiti-mcp:8000/mcp/
+    networks: [backend, agents]
+
+  factory-runner:
+    build:
+      context: .
+      dockerfile: runner/Dockerfile
+    image: factory-runner:local
+    restart: unless-stopped
+    depends_on: [brain-reader]
+    environment:
+      GH_TOKEN: ${GH_TOKEN:?set GH_TOKEN in .env}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?set CLAUDE_CODE_OAUTH_TOKEN in .env}
+      FACTORY_REPOS: ${FACTORY_REPOS:-}
+      MAX_ACTIVE_PER_REPO: ${MAX_ACTIVE_PER_REPO:-1}
+      POLL_SECONDS: ${POLL_SECONDS:-60}
+      WORKER_TIMEOUT_S: ${WORKER_TIMEOUT_S:-3600}
+      WORKER_IMAGE: factory-worker:local
+      AGENT_NETWORK: factory_agents
+      BRAIN_URL: http://brain-reader:8080/mcp/
+    volumes:
+      # Lets the runner start one fresh worker container per issue. This is root-equivalent on the host.
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [agents]
+
+  # Build-only: the image the runner starts per issue. `scale: 0` means `up` never runs it.
+  factory-worker:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    image: factory-worker:local
+    scale: 0
+    networks: [agents]
