@@ -5,7 +5,7 @@ ARG GH_VERSION=2.107.0
 ARG GITLEAKS_VERSION=8.30.1
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      git ca-certificates curl python3 python3-pip python3-venv make jq \
+      git ca-certificates curl python3 python3-pip python3-venv python-is-python3 make jq \
     && rm -rf /var/lib/apt/lists/*
 RUN set -eux; arch="$(dpkg --print-architecture)"; \
     gl_arch=$([ "$arch" = "amd64" ] && echo x64 || echo "$arch"); \

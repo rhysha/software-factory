@@ -20,7 +20,7 @@ def detect_commands(repo: Path) -> dict[str, str | None]:
         test = "npm test --silent" if "test" in scripts else None
         lint = "npm run lint --silent" if "lint" in scripts else None
     if not test and any((repo / f).exists() for f in ("pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg", "tests")):
-        test = "python -m pytest -q"
+        test = "python3 -m pytest -q"
     if not lint and ((repo / "ruff.toml").exists() or (repo / ".ruff.toml").exists()):
         lint = "ruff check ."
     mk = repo / "Makefile"
