@@ -53,6 +53,7 @@ def finished(cfg: Config):
     for cid in _docker("ps", "-aq", "--filter", "label=factory=1", "--filter", "status=exited").split():
         info = json.loads(_docker("inspect", cid))[0]
         labels = info["Config"]["Labels"]
-        logs = subprocess.run(["docker", "logs", "--tail", "40", cid], capture_output=True, text=True).stdout
+        r = subprocess.run(["docker", "logs", "--tail", "40", cid], capture_output=True, text=True)
+        logs = (r.stdout + r.stderr).strip()  # tracebacks go to stderr
         yield labels["factory.repo"], int(labels["factory.issue"]), info["State"]["ExitCode"], logs
         _docker("rm", cid, check=False)
